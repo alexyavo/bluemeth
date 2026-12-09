@@ -46,11 +46,21 @@ reference implementation so the two can be measured side by side
 
 The menu bar app's **Simulate Activity** setting is independent of IOKit and
 the CLI. It stays off by default and is excluded from the global Enable
-action; global Disable stops it. `input_activity.rs` calls CoreGraphics
-directly, posting an F20 key-down followed immediately by its key-up at the
-HID event tap. It generates no mouse events. Both events are allocated before
-posting either so allocation failure cannot leave F20 pressed. Each event
-is a `CFRetained<CFType>` and is released on return.
+action; global Disable stops it. `input_activity.rs` keeps two CoreGraphics
+simulation methods behind `SimulationMethod`: `MouseMove` and `F20`.
+`SIMULATION_METHOD` is hardcoded to `MouseMove`; there is no user setting,
+command-line switch, or automatic fallback for choosing a method.
+
+The mouse method reads the current pointer location in CoreGraphics global
+coordinates, creates a `kCGEventMouseMoved` event at that position, explicitly
+sets both movement deltas to zero, and posts it at the HID event tap. It sends
+no button events. Sampling and posting are not atomic, so concurrent real
+mouse movement can race with the sampled position.
+
+The retained F20 method posts a key-down followed immediately by its key-up
+at the same tap. Both events are allocated before posting either so allocation
+failure cannot leave F20 pressed. Every event, including the mouse-position
+snapshot, is a `CFRetained<CFType>` and is released on return.
 
 The existing AppKit timer checks every 30 seconds while simulation is enabled.
 It reads the combined session input-idle clock and only posts after 60 seconds
@@ -72,13 +82,24 @@ IOKit assertions. Expiry is checked before posting, using the core's
 sleep-inclusive monotonic clock. Changing the timeout restarts the session;
 changing other toggles preserves its deadline.
 
+On macOS 27, an enabled Accessibility toggle can coexist with a stale
+`kTCCServicePostEvent` code requirement from an older ad-hoc signed build.
+Observed TCC logs showed the current build granted Accessibility while its
+PostEvent preflight failed against the previous build's code hash. Resetting
+only `PostEvent` with `tccutil` and relaunching the same installed build restored
+input access without clearing the current Accessibility grant. Keep the posting
+preflight as the authority; an Accessibility toggle alone does not prove that
+event posting is authorized.
+
 Input-idle time is separate from `IOPMAssertionDeclareUserActivity`. Chromium's
 [macOS idle implementation](https://raw.githubusercontent.com/chromium/chromium/main/ui/base/idle/idle_mac.mm)
 reads `CGEventSourceSecondsSinceLastEventType` with the combined session state.
 Input simulation is still best effort for Slack: it does not override a
 manual away status or guarantee presence while locked, disconnected, or in
-a browser. It can also wake or hold the display awake, and apps or custom
-shortcuts bound to F20 can react to it.
+a browser. It can also wake or hold the display awake. Apps can react to the
+zero-delta mouse-move event, including revealing hover or video-player controls.
+If the implementation is switched to F20, apps or custom shortcuts can react
+to that key instead.
 
 ## Memory and lifetime rules
 
@@ -114,11 +135,13 @@ shortcuts bound to F20 can react to it.
 * CI also lints the finished bundle: `plutil -lint` on its Info.plist,
   `codesign --verify --strict`, and an `iconutil` round trip of the icon.
 * App tests cover simulation scheduling, deadline expiry, stopping and
-  restarting, invalid idle readings, and explicit opt-in. The ignored
-  `f20_resets_input_idle_time_and_releases_key` test posts an F20 press/release
-  pair and verifies the idle clock resets and F20 is released; run it from an Accessibility-
-  authorized terminal with an idle desktop:
-  `cargo test -p bluemeth-app f20_resets_input_idle_time_and_releases_key -- --ignored`.
+  restarting, invalid idle readings, and explicit opt-in. A non-posting test
+  checks the mouse event's type, global coordinates, and zero deltas. Two ignored
+  live tests verify that each method resets the idle clock; the mouse test also
+  checks that the pointer stays at its original position, and the F20 test
+  verifies that the key is released. Run these from an Accessibility-authorized
+  terminal with an idle desktop, sequentially to avoid interfering input:
+  `cargo test -p bluemeth-app resets_input_idle_time -- --ignored --test-threads=1`.
 * `bluemeth-bench` reports CPU time, idle wake-ups, physical footprint, and
   energy from `proc_pid_rusage`, the same counters Activity Monitor shows.
   See `docs/BENCHMARKS.md`.

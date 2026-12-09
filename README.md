@@ -10,8 +10,9 @@ A keep-awake menu bar app for macOS that does what `caffeinate` does, without
 * **Prevent Display Sleep**, **Prevent Idle Sleep**, **Prevent System Sleep**
   and **Declare User Active**, each toggled independently. These are the four
   things `caffeinate -d -i -s -u` do.
-* **Simulate Activity**, an additional opt-in option, presses and releases
-  **F20** after 60 seconds of input inactivity. It generates no mouse events.
+* **Simulate Activity**, an additional opt-in option, posts a mouse-move event
+  at the current pointer position with zero movement deltas after 60 seconds
+  of input inactivity. It does not click or intentionally move the pointer.
   Requires macOS input-control permission and can help the Slack desktop app
   stay active.
 * **Timeout**: never, a preset (5 min to 4 h) or a custom duration such as
@@ -41,10 +42,18 @@ Quit bluemeth, remove its old entry with **−**, add
 certificate-backed signing identity is needed to preserve grants across
 changed builds; the bundle identifier alone is not sufficient.
 
+If the toggle is enabled but the same installed build still asks for permission,
+macOS may retain a separate **PostEvent** grant tied to an older build. Resetting
+Accessibility alone does not necessarily clear that record. Quit bluemeth, run
+`tccutil reset PostEvent com.alexyavo.bluemeth`, relaunch the installed app, and
+enable **Simulate Activity** again. This resets only bluemeth's event-posting
+grant, preserving its Accessibility toggle; macOS may request approval again.
+
 The app checks every 30 seconds and posts only after at least 60 seconds
-without input, skipping held mouse buttons, modifier keys, and F20. An app
-or custom shortcut bound to F20 may respond to the simulated keypress. Simulation
-uses the same timeout as the other options and works when they are all off.
+without input, skipping held mouse buttons, modifier keys, and F20. Apps can
+still respond to the mouse-move event, for example by revealing hover or
+video-player controls. Simulation uses the same timeout as the other options
+and works when they are all off.
 For long sessions, also enable **Prevent Idle Sleep** so the Mac stays awake
 between checks. Disable, timeout expiry, and quitting all stop simulation.
 

@@ -713,7 +713,7 @@ fn build_ui(mtm: MainThreadMarker) -> Ui {
         Some(sel!(toggleSimulateActivity:)),
     );
     simulate_activity_item.setToolTip(Some(&NSString::from_str(&format!(
-        "Presses and releases F20 after 60 s idle to help apps such as Slack stay active. Requires {} permission; may trigger F20 shortcuts or keep the display awake.",
+        "Simulates mouse movement without changing the pointer position after 60 s idle to help apps such as Slack stay active. Requires {} permission; may reveal hover controls or keep the display awake.",
         input_activity::permission_pane_name()
     ))));
     menu.addItem(&simulate_activity_item);
